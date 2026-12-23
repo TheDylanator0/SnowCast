@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 
 from . import api, obs
-from .config import DATA, DERIVED_MODELS, SHORT_MODELS, SNOW_MODELS, TRAIN_LEADS
+from .config import ARCHIVE_START, DATA, DERIVED_MODELS, SHORT_MODELS, SNOW_MODELS, TRAIN_LEADS
 from .features import arr, summarize, windows
 from .geo import in_conus
 
@@ -41,17 +41,46 @@ def places(seed, n=LOCS):
     return np.round(la[k][:n], 3), np.round(lo[k][:n], 3)
 
 
+def path(job):
+    return RAW / f"{job[0]:%Y%m%d}_{job[1]}.json"
+
+
+def archived(models, start):
+    return [m for m in models if ARCHIVE_START.get(m, "") <= str(start)]
+
+
+def missing_models(job):
+    """Models added to Snowcast after this batch was downloaded."""
+    have = json.loads(path(job).read_text())[0]["hourly"]
+    return [m for m in archived(ARCHIVE_START, job[0]) if not any(k.endswith(m) for k in have)]
+
+
+def backfill(job):
+    models = missing_models(job)
+    f = path(job)
+    merged = json.loads(f.read_text())
+    res = api.get(URL, dict(latitude=",".join(str(m["lat"]) for m in merged),
+                            longitude=",".join(str(m["lon"]) for m in merged),
+                            start_date=str(job[0]), end_date=str(job[0] + dt.timedelta(days=13)),
+                            # a second model makes the service label each series with its model name
+                            models=",".join(models + ["gfs_hrrr"]), hourly="snowfall_previous_day1"),
+                  api.estimate(len(merged), 14, len(models) + 1), wait=True)
+    for m, r in zip(merged, res):
+        m["hourly"].update({k: v for k, v in r["hourly"].items() if any(k.endswith(n) for n in models)})
+    f.write_text(json.dumps(merged))
+
+
 def fetch(job):
     start, rep = job
-    f = RAW / f"{start:%Y%m%d}_{rep}.json"
+    f = path(job)
     if f.exists():
-        return
+        return backfill(job)
     la, lo = places(int(f"{start:%Y%m%d}") * 100 + rep)
     base = dict(latitude=",".join(map(str, la)), longitude=",".join(map(str, lo)),
                 start_date=str(start), end_date=str(start + dt.timedelta(days=13)))
     groups = [(SNOW_MODELS, ["snowfall"], TRAIN_LEADS),
               (DERIVED_MODELS, ["precipitation", "temperature_2m", "wind_direction_10m"], TRAIN_LEADS),
-              (SHORT_MODELS, ["snowfall"], [1])]
+              (archived(SHORT_MODELS, start), ["snowfall"], [1])]
     merged = [dict(lat=float(a), lon=float(b), hourly={}) for a, b in zip(la, lo)]
     for models, vs, leads in groups:
         names = [f"{v}_previous_day{n}" for v in vs for n in leads]
@@ -68,7 +97,7 @@ def jobs(reps):
 
 
 def download(reps=REPS):
-    todo = [j for j in jobs(reps) if not (RAW / f"{j[0]:%Y%m%d}_{j[1]}.json").exists()]
+    todo = [j for j in jobs(reps) if not path(j).exists() or missing_models(j)]
     print(f"{len(todo)} batches to fetch", flush=True)
     with ThreadPoolExecutor(2) as p:
         for i, _ in enumerate(p.map(fetch, todo), 1):

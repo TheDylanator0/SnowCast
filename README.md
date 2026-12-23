@@ -13,7 +13,7 @@ Thu 12/24    96%     73%     21%      3%     <1%
 ...
 ```
 
-Snowcast reads 12 weather models, corrects each one's known snow bias, trusts the more accurate
+Snowcast reads 13 weather models, corrects each one's known snow bias, trusts the more accurate
 ones more, and turns the result into a percentage. No account or API key is needed.
 
 ## Install
@@ -36,8 +36,11 @@ Each day runs for 24 hours from 12:00 UTC (7 AM Eastern in winter) and is named 
 
 ## Models
 
-GFS, HRRR, NBM (US), ECMWF IFS and AIFS (Europe), GEM and HRDPS (Canada), ICON (Germany), UKMET (UK),
-Météo-France, JMA (Japan) and CMA GRAPES (China). HRRR and HRDPS are only used about one day ahead.
+GFS, HRRR, NBM and RRFS (US), ECMWF IFS and AIFS (Europe), GEM and HRDPS (Canada), ICON (Germany), UKMET (UK),
+Météo-France, JMA (Japan) and CMA GRAPES (China). HRRR, HRDPS and RRFS are only used about one day ahead.
+
+RRFS is deliberately held to a quarter of the weight its record would earn, because
+the calculation uses the new version that only became operational in late 2026. The setting is `TRUST` in `snowcast/config.py`.
 
 ## How it works
 
@@ -56,13 +59,14 @@ predicting that amount. The error is the Brier score, where lower is better.
 
 | Snow in 24 hours | Snowcast error | Simple vote error | Difference (95% range) |
 |---|---|---|---|
-| Any (0.1 in) | 0.0492 | 0.0559 | 12% better (9 to 15) |
+| Any (0.1 in) | 0.0492 | 0.0558 | 12% better (9 to 15) |
 | 1 in or more | 0.0278 | 0.0293 | 5% better (3 to 7) |
 | 3 in or more | 0.0114 | 0.0118 | 3% better (-3 to 7), not conclusive |
 | 6 in or more | 0.0048 | 0.0048 | no clear difference |
 | 12 in or more | 0.0013 | 0.0013 | too few cases (18) to tell |
 
-The included model was then trained on all of the data, through mid-December 2026.
+The included model was then trained on all of the data, through mid-December 2026. RRFS had no archive
+before the test cutoff, so these scores do not measure what it adds.
 
 Known weak spots: the training data has few coastal storms, heavy cold storms and lake-effect events, so
 be more skeptical there. Mid-range odds run a little high: "50%" for any snow happened 42% of the time.

@@ -122,3 +122,22 @@ def test_training_leaves_room_for_lookups(monkeypatch, tmp_path):
     import pytest
     with pytest.raises(Stop):
         api.get("u", {}, 18, wait=True)
+
+
+def test_trust_setting_limits_a_model():
+    from snowcast.config import MODELS, TRUST
+    k, twin = MODELS.index("ncep_rrfs_conus"), MODELS.index("gfs_hrrr")
+    assert TRUST["ncep_rrfs_conus"] == 0.25
+    d = fake()
+    d["x"][:, k] = d["x"][:, twin] = d["x"][:, 1]  # same skill, so only the setting differs
+    beta, var = model.fit_bias(d)
+    w = model.blend(d, beta, var)[3]
+    assert np.allclose(w[:, k], 0.25 * w[:, twin]) and np.allclose(w.sum(1), 1)
+
+
+def test_models_are_only_requested_once_archived():
+    import datetime as dt
+
+    from snowcast import collect
+    assert "ncep_rrfs_conus" not in collect.archived(["gfs_hrrr", "ncep_rrfs_conus"], dt.date(2025, 1, 11))
+    assert "ncep_rrfs_conus" in collect.archived(["gfs_hrrr", "ncep_rrfs_conus"], dt.date(2026, 11, 16))

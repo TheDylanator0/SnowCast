@@ -71,7 +71,7 @@ def train():
 
 def main():
     ap = argparse.ArgumentParser(
-        prog="snow", description="Chance of snow for a place in the lower 48, from 12 bias-corrected weather models.",
+        prog="snow", description="Chance of snow for a place in the lower 48, from 13 bias-corrected weather models.",
         epilog="examples:  snow Denver CO   |   snow 13126   |   snow \"Coeur d'Alene, ID\"")
     ap.add_argument("place", nargs="*", help="town and state, town alone, or ZIP code")
     ap.add_argument("--train", action="store_true",

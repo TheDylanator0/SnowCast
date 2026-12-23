@@ -10,7 +10,7 @@ import json
 
 import numpy as np
 
-from .config import DATA, MODELS, PKG, REGIMES, THRESHOLDS, TRAIN_LEADS
+from .config import DATA, MODELS, PKG, REGIMES, THRESHOLDS, TRAIN_LEADS, TRUST
 from .features import regime
 
 PATH = DATA / "model.json"  # written by training; the bundled model is used until then
@@ -70,7 +70,7 @@ def at_lead(tab, lead, reg):
 def blend(d, beta, var):
     b, v = at_lead(beta, d["lead"], d["reg"]), at_lead(var, d["lead"], d["reg"])
     z = np.sqrt(d["x"]) * b
-    w = np.where(np.isfinite(z) & np.isfinite(v), 1 / v, 0.0)
+    w = np.where(np.isfinite(z) & np.isfinite(v), 1 / v, 0.0) * [TRUST.get(m, 1.0) for m in MODELS]
     w = w / np.maximum(w.sum(1, keepdims=True), 1e-9)
     z = np.nan_to_num(z)
     mu = (w * z).sum(1)

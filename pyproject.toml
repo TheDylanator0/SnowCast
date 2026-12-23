@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "snowcast"
-description = "Chance of snow for any US town, from 12 bias-corrected weather models"
+description = "Chance of snow for any US town, from 13 bias-corrected weather models"
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
