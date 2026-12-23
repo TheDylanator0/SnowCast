@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "snowcast"
+description = "Chance of snow for any US town, from 12 bias-corrected weather models"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+dynamic = ["version"]
+dependencies = ["numpy", "requests", "truststore"]
+
+[project.optional-dependencies]
+train = ["scipy", "netCDF4"]
+dev = ["pytest", "scipy", "netCDF4"]
+
+[project.scripts]
+snow = "snowcast.cli:main"
+
+[tool.setuptools]
+packages = ["snowcast"]
+
+[tool.setuptools.dynamic]
+version = { attr = "snowcast._version.__version__" }
+
+[tool.setuptools.package-data]
+snowcast = ["model.json", "geo/*.json"]
