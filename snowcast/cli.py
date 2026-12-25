@@ -28,6 +28,30 @@ def headline(days):
     return f"Snow is {word} {name} ({pct(p[0])}). Chance of an inch or more: {pct(p[1])}."
 
 
+def table(days):
+    out = [f"{'':<10}{'Any':>6}{'1 in+':>8}{'3 in+':>8}{'6 in+':>8}{'12 in+':>8}"]
+    return out + [f"{n:<10}{pct(r[0]):>6}" + "".join(f"{pct(v):>8}" for v in r[1:]) for n, r in days]
+
+
+def ridge(lat, lon):
+    """Lines with the odds and snowfall on nearby high ground, for mountain towns only."""
+    from . import forecast
+    try:
+        g = forecast.high_ground(lat, lon)
+        rows = forecast.odds(g["lat"], g["lon"]) if g else []
+    except RuntimeError as e:  # includes BudgetError; the town's odds are still worth showing
+        return ["", f"Odds for nearby high ground could not be loaded. {e}"]
+    days = [(day_name(end), row) for end, row in rows if row[0] == row[0]]
+    if not days:
+        return []
+    way = ["north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest"]
+    where = (f"{round(g['feet'], -2):,.0f} ft, {g['miles']:.0f} mi {way[round(g['bearing'] / 45) % 8]}"
+             f" (town: {round(g['town_feet'], -2):,.0f} ft)")
+    if max(r[0] for _, r in days) < 0.1:
+        return ["", f"Snow is also unlikely on nearby high ground: {where}."]
+    return ["", f"Nearby high ground: {where}"] + table(days) + snowfall(g["lat"], g["lon"], rows)
+
+
 def snowfall(lat, lon, rows):
     """Lines estimating the snowfall on each day that is likely enough to snow."""
     from . import forecast
@@ -42,14 +66,20 @@ def snowfall(lat, lon, rows):
     if not found:
         return ["", "No model has snowfall totals for this place right now."]
 
-    def line(name, kuchera, ten, nk="", nt=""):
-        return (f"{name:<10}{(kuchera + ten) / 2:>7.2f} in{kuchera:>9.2f} in{nk:>8}{ten:>9.2f} in{nt:>8}")
+    def line(name, kuchera, ten, k_range="", k_models="", t_range="", t_models=""):
+        return (f"{name:<13}{(kuchera + ten) / 2:>8.2f}{kuchera:>9.2f}{k_range:>13}{k_models:>8}"
+                f"{ten:>7.2f}{t_range:>13}{t_models:>8}").rstrip()
 
-    out = ["", f"{'Snowfall':<10}{'Estimate':>10}{'Kuchera':>12}{'Models':>8}{'10:1':>12}{'Models':>8}"]
-    out += [line(day_name(end), k, t, nk, nt) for end, (k, nk, t, nt) in sorted(found.items())]
-    if len(found) > 1:
-        out.append(line("Total", sum(v[0] for v in found.values()), sum(v[2] for v in found.values())))
-    return out + ["Estimate is the average of the Kuchera and 10:1 figures."]
+    def spread(v):
+        return f"{v.min():.2f}-{v.max():.2f}"
+
+    out = ["", f"{'Snow (in)':<13}{'Estimate':>8}{'Kuchera':>9}{'Low-High':>13}{'Models':>8}"
+               f"{'10:1':>7}{'Low-High':>13}{'Models':>8}"]
+    out += [line(day_name(end), k.mean(), t.mean(), spread(k), len(k), spread(t), len(t))
+            for end, (k, t) in sorted(found.items())]
+    if len(found) > 1:  # no range: the lowest or highest model can differ from day to day
+        out.append(line("Total", sum(k.mean() for k, _ in found.values()), sum(t.mean() for _, t in found.values())))
+    return out
 
 
 def answer(text):
@@ -73,9 +103,12 @@ def answer(text):
     days = [(day_name(end), row) for end, row in rows if row[0] == row[0]]
     if not days:
         return f"No model data is available for {h['name']} right now.", False
-    out = [h["name"], headline(days), "", f"{'':<10}{'Any':>6}{'1 in+':>8}{'3 in+':>8}{'6 in+':>8}{'12 in+':>8}"]
-    out += [f"{n:<10}{pct(r[0]):>6}" + "".join(f"{pct(v):>8}" for v in r[1:]) for n, r in days]
+    out = [h["name"], headline(days), ""] + table(days)
     out += snowfall(h["lat"], h["lon"], rows)
+    out += ridge(h["lat"], h["lon"])
+    if any("Kuchera" in line for line in out):
+        out += ["", "Estimate is the average of the Kuchera and 10:1 figures.",
+                "Low-High is the lowest and highest model."]
     if places.is_bare_name(text):
         town = h["name"].split(",")[0]
         others = [x["name"] for x in hits[1:] if x["name"].split(",")[0] == town][:3]

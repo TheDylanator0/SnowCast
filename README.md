@@ -16,11 +16,13 @@ Thu 12/24    96%     73%     21%      3%     <1%
 Days with at least a 50% chance of any snow also get a snowfall estimate (example from Leadville, CO):
 
 ```
-Snowfall    Estimate     Kuchera  Models        10:1  Models
-Fri 12/25    0.87 in     1.22 in      11     0.51 in      12
-Sun 12/27    0.76 in     1.02 in      10     0.49 in      11
-Total        1.62 in     2.24 in             1.01 in
+Snow (in)    Estimate  Kuchera     Low-High  Models   10:1     Low-High  Models
+Fri 12/25        0.84     1.18    0.17-2.61      11   0.49    0.00-1.30      12
+Sun 12/27        0.75     1.01    0.07-3.46      10   0.49    0.00-1.82      11
+Total            1.58     2.19                        0.98
+
 Estimate is the average of the Kuchera and 10:1 figures.
+Low-High is the lowest and highest model.
 ```
 
 Snowcast reads 13 weather models, corrects each one's known snow bias, trusts the more accurate
@@ -47,7 +49,12 @@ Each day runs for 24 hours from 12:00 UTC (7 AM Eastern in winter) and is named 
 ## Models
 
 GFS, HRRR, NBM and RRFS (US), ECMWF IFS and AIFS (Europe), GEM and HRDPS (Canada), ICON (Germany), UKMET (UK),
-Météo-France, JMA (Japan) and CMA GRAPES (China). HRRR, HRDPS and RRFS are only used about one day ahead.
+Météo-France, JMA (Japan) and CMA GRAPES (China). HRRR, HRDPS and RRFS only count on days they fully cover, which is
+the first one to three. Past one day ahead they count less, because their archive is mostly one day ahead.
+
+ECMWF IFS, AIFS and GFS gain weight with range, up to double what their record would earn at three days and beyond
+(`MEDIUM_RANGE` in `snowcast/config.py`). In cross-validation this cut the error by about 0.4% at three and five days.
+Extra weight for HRRR and HRDPS on day one made it worse, so they get only what they earn.
 
 RRFS is deliberately held to a quarter of the weight its record would earn, because
 the calculation uses the new version that only became operational in late 2026. The setting is `TRUST` in `snowcast/config.py`.
@@ -71,9 +78,35 @@ versions of the models' snowfall:
 - **Kuchera** sets that ratio from the warmest temperature between the ground and 500 hPa. Every model
   except NBM supports it, because NBM has no temperatures aloft.
 
-"Models" is how many covered that day, so it drops further out. The estimate is halfway between the two averages.
+"Models" is how many covered that day, so it drops further out. "Low-High" is the lowest and highest of them. The estimate is halfway between the two averages.
 These are plain averages: unlike the odds, they are not bias-corrected, weighted or tested against observed
 snow, so the two can disagree. GFS and GEM use their global versions here so HRRR and HRDPS are not counted twice.
+
+### Mountains and valleys
+
+Odds are for the town's own elevation. Weather maps show the average height of a model's grid square, so a valley
+town can look snowy on ECMWF and GFS maps when the snow is expected on the ridges above it. In a check of the southern
+Appalachians over two winters, three days ahead, there were 24 cases where at least half the models showed snow at
+grid height but no more than a quarter did at town height. It snowed in 2 of them.
+
+So mountain towns get a second set of odds and snowfall totals for nearby high ground: the highest of 49 points within 10 miles, if it is at
+least 1,000 ft above the town (`RIDGE_KM` and `RIDGE_RISE` in `snowcast/config.py`). It can miss the very top of a peak.
+
+```
+Nearby high ground: 5,900 ft, 10 mi north (town: 1,800 ft)
+             Any   1 in+   3 in+   6 in+  12 in+
+Sun 12/27    97%     85%     48%     13%      1%
+```
+
+Checked three days ahead on 24 ridges over six weeks in each of two winters:
+
+| Ridges | Average chance of any snow | How often it snowed | Average chance of 1 in+ | How often |
+|---|---|---|---|---|
+| Southern Appalachians | 19% | 19% | 9% | 7% |
+| Rockies | 23% | 23% | 11% | 12% |
+| Northeast | 46% | 61% | 21% | 27% |
+
+Odds run low in the Northeast mountains, for towns as well as ridges.
 
 ## Accuracy
 
@@ -82,17 +115,17 @@ predicting that amount. The error is the Brier score, where lower is better.
 
 | Snow in 24 hours | Snowcast error | Simple vote error | Difference (95% range) |
 |---|---|---|---|
-| Any (0.1 in) | 0.0492 | 0.0558 | 12% better (9 to 15) |
-| 1 in or more | 0.0278 | 0.0293 | 5% better (3 to 7) |
-| 3 in or more | 0.0114 | 0.0118 | 3% better (-3 to 7), not conclusive |
+| Any (0.1 in) | 0.0493 | 0.0558 | 12% better (8 to 15) |
+| 1 in or more | 0.0279 | 0.0293 | 5% better (2 to 7) |
+| 3 in or more | 0.0114 | 0.0118 | 3% better (-3 to 9), not conclusive |
 | 6 in or more | 0.0048 | 0.0048 | no clear difference |
-| 12 in or more | 0.0013 | 0.0013 | too few cases (18) to tell |
+| 12 in or more | 0.0014 | 0.0013 | too few cases (18) to tell |
 
 The included model was then trained on all of the data, through mid-December 2026. RRFS had no archive
 before the test cutoff, so these scores do not measure what it adds.
 
 Known weak spots: the training data has few coastal storms, heavy cold storms and lake-effect events, so
-be more skeptical there. Mid-range odds run a little high: "50%" for any snow happened 42% of the time.
+be more skeptical there. Mid-range odds run a little high: "50%" for any snow happened 43% of the time.
 
 **This is a hobby project, not an official forecast. For safety decisions, use [weather.gov](https://www.weather.gov).**
 
@@ -111,7 +144,9 @@ when running from a source checkout, otherwise in `~/.snowcast`. Set `SNOWCAST_H
 
 - Forecasts and place search: [Open-Meteo](https://open-meteo.com) (CC BY 4.0). Its free service is for
   **non-commercial use** and allows 10,000 calls a day. A lookup uses about three,
-  or about 18 when it estimates snowfall; Snowcast stays under the cap.
+  about 15 more when it estimates snowfall and the same
+  again for high ground. The first lookup of any town also uses 50
+  to read the terrain, which is then saved; Snowcast stays under the cap.
 - Observed snowfall: [NOAA National Snowfall Analysis](https://www.nohrsc.noaa.gov/snowfall_v2/).
 - State and lake outlines: [Natural Earth](https://www.naturalearthdata.com) (public domain).
 

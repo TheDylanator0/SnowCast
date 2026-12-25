@@ -27,9 +27,15 @@ MODELS = SNOW_MODELS + DERIVED_MODELS + SHORT_MODELS
 # Share of its earned weight a model may use (1 if not listed). RRFS only became operational in late
 # 2026 and has little snow history, so its few good or bad weeks should not count for much yet.
 TRUST = {"ncep_rrfs_conus": 0.25}
+# Extra weight for the leading global models at medium range: none at one day ahead, rising to this at
+# three days and beyond. Doubling scored best on past storms; tripling gave most of the gain back.
+MEDIUM_RANGE = {"ecmwf_ifs025": 2.0, "ecmwf_aifs025_single": 2.0, "gfs_seamless": 2.0}
 # First full day in the forecast archive, for models that start later than the training data.
 ARCHIVE_START = {"ncep_rrfs_conus": "2026-09-28"}
 
+# Towns with ground at least this much higher (meters) within this distance also get odds for that high ground.
+RIDGE_RISE = 300
+RIDGE_KM = 16
 # Snowfall totals are estimated for days whose chance of any snow is at least this.
 TOTAL_CHANCE = 0.5
 # The "seamless" GFS and GEM switch to HRRR and HRDPS at short range, which would count those twice in a

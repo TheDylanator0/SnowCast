@@ -141,3 +141,25 @@ def test_models_are_only_requested_once_archived():
     from snowcast import collect
     assert "ncep_rrfs_conus" not in collect.archived(["gfs_hrrr", "ncep_rrfs_conus"], dt.date(2025, 1, 11))
     assert "ncep_rrfs_conus" in collect.archived(["gfs_hrrr", "ncep_rrfs_conus"], dt.date(2026, 11, 16))
+
+
+def test_leading_global_models_count_more_at_medium_range():
+    from snowcast.config import MODELS
+    t = model.trust([0.5, 1, 2, 3, 5])
+    assert np.allclose(t[:, MODELS.index("ecmwf_ifs025")], [1, 1, 1.5, 2, 2])
+    assert np.allclose(t[:, MODELS.index("icon_seamless")], 1)
+    assert np.allclose(t[:, MODELS.index("ncep_rrfs_conus")], 0.25)
+
+
+def test_short_range_models_still_count_after_day_one():
+    from snowcast.config import MODELS
+    k = MODELS.index("gfs_hrrr")
+    d = fake()
+    d["x"][:, k] = np.where(d["lead"] == 1, d["x"][:, 1], np.nan)  # an archive for one day ahead only
+    beta, var = model.fit_bias(d)
+    assert np.isnan(var[1, :, k]).all()
+    live = {n: v[:50].copy() for n, v in d.items()}
+    live["lead"][:], live["x"][:, k] = 1.8, 1.0
+    assert (model.blend(live, beta, var)[3][:, k] > 0).all()
+    live["x"][:, k] = np.nan
+    assert (model.blend(live, beta, var)[3][:, k] == 0).all()

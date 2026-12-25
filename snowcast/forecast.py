@@ -1,14 +1,17 @@
 """Live forecasts: download the latest runs and turn them into calibrated odds."""
 import datetime as dt
+import json
+import os
 
 import numpy as np
 
 from . import api
-from .config import DERIVED_MODELS, KUCHERA_MODELS, LEVELS, SHORT_MODELS, SNOW_MODELS, TOTAL_MODELS
+from .config import DATA, DERIVED_MODELS, KUCHERA_MODELS, LEVELS, RIDGE_KM, RIDGE_RISE, SHORT_MODELS, SNOW_MODELS, TOTAL_MODELS
 from .features import arr, raw_totals, regime, summarize, windows
 from .model import load, predict
 
 URL = "https://api.open-meteo.com/v1/forecast"
+ELEVATION_URL = "https://api.open-meteo.com/v1/elevation"
 DAYS = 5
 GROUPS = [(SNOW_MODELS, ["snowfall"]),
           (DERIVED_MODELS + SHORT_MODELS,
@@ -44,6 +47,42 @@ def download(lat, lon, groups=GROUPS):
     return hourly, elev
 
 
+def elevations(lat, lon):
+    """Ground height in meters at points around a town. Saved, because each point costs a call and land stays put."""
+    f = DATA / "terrain.json"
+    key = f"{lat[0]:.3f},{lon[0]:.3f},{RIDGE_KM},{len(lat)}"
+    try:
+        saved = json.loads(f.read_text())
+    except (OSError, ValueError):
+        saved = {}
+    if key not in saved:
+        saved[key] = api.get(ELEVATION_URL, dict(latitude=",".join(f"{v:.4f}" for v in lat),
+                                                 longitude=",".join(f"{v:.4f}" for v in lon)), len(lat))[0]["elevation"]
+        tmp = f.with_suffix(f".{os.getpid()}.tmp")
+        tmp.write_text(json.dumps(saved))
+        os.replace(tmp, f)  # never leave a half-written file for another lookup
+    return np.array([np.nan if v is None else v for v in saved[key]], float)
+
+
+def high_ground(lat, lon):
+    """The highest of 49 evenly spread points near a town, or None where the land is not mountainous.
+
+    Returns dict(lat, lon, feet, town_feet, miles, bearing).
+    """
+    i = np.arange(50)  # a sunflower spiral, starting at the town itself
+    km, turn = RIDGE_KM * np.sqrt(i / 49), np.radians(i * 137.508)
+    la = lat + km * np.cos(turn) / 111.2
+    lo = lon + km * np.sin(turn) / (111.2 * np.cos(np.radians(lat)))
+    elev = elevations(la, lo)
+    if not np.isfinite(elev[0]):
+        return None
+    k = int(np.nanargmax(elev))
+    if elev[k] - elev[0] < RIDGE_RISE:
+        return None
+    return dict(lat=float(la[k]), lon=float(lo[k]), feet=elev[k] * 3.28084, town_feet=elev[0] * 3.28084,
+                miles=km[k] / 1.609, bearing=float(np.degrees(turn[k]) % 360))
+
+
 def odds(lat, lon):
     """[(window end in UTC, chance of reaching each threshold)] for one place."""
     hourly, elev = download(lat, lon)
@@ -63,7 +102,7 @@ def odds(lat, lon):
 
 
 def totals(lat, lon, ends):
-    """{window end: (Kuchera inches, models, 10:1 inches, models)}, plain averages of the models covering each day."""
+    """{window end: (Kuchera inches, 10:1 inches)}, each an array with one value per model covering that day."""
     hourly, _ = download(lat, lon, TOTAL_GROUPS)
 
     def series(model, var):
@@ -75,5 +114,5 @@ def totals(lat, lon, ends):
         if end in ends:
             kuchera, ten = (v[np.isfinite(v)] for v in raw_totals(series, s))
             if len(kuchera) and len(ten):
-                out[end] = (kuchera.mean(), len(kuchera), ten.mean(), len(ten))
+                out[end] = (kuchera, ten)
     return out

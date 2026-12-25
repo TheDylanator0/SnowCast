@@ -10,13 +10,14 @@ import json
 
 import numpy as np
 
-from .config import DATA, MODELS, PKG, REGIMES, THRESHOLDS, TRAIN_LEADS, TRUST
+from .config import DATA, MEDIUM_RANGE, MODELS, PKG, REGIMES, THRESHOLDS, TRAIN_LEADS, TRUST
 from .features import regime
 
 PATH = DATA / "model.json"  # written by training; the bundled model is used until then
 BUNDLED = PKG / "model.json"
 K = 60.0  # pseudo-cases pulling a setup toward the model's overall record
 MIN_CASES = 150  # a model needs this many cases at a lead before it is trusted
+GROWTH = 1.64  # error variance per two more days of lead; from RRFS one and two days ahead, late 2026
 TRACE = 0.316  # sqrt(0.1 inch)
 
 
@@ -67,10 +68,30 @@ def at_lead(tab, lead, reg):
     return out
 
 
+def extend(beta, var):
+    """Let a model with no record at a longer lead keep its last one, with a larger error.
+
+    Short-range models only have a record at one day, but often still cover part of the next day or two.
+    """
+    beta, var = beta.copy(), var.copy()
+    for i in range(1, len(beta)):
+        gap = np.isnan(var[i]) & np.isfinite(var[i - 1])
+        beta[i][gap], var[i][gap] = beta[i - 1][gap], var[i - 1][gap] * GROWTH
+    return beta, var
+
+
+def trust(lead):
+    """Weight multipliers [row, model] from the TRUST and MEDIUM_RANGE settings."""
+    ramp = np.clip((np.asarray(lead, float) - 1) / 2, 0, 1)[:, None]
+    boost = np.array([MEDIUM_RANGE.get(m, 1.0) for m in MODELS])
+    return (1 + (boost - 1) * ramp) * [TRUST.get(m, 1.0) for m in MODELS]
+
+
 def blend(d, beta, var):
+    beta, var = extend(beta, var)
     b, v = at_lead(beta, d["lead"], d["reg"]), at_lead(var, d["lead"], d["reg"])
     z = np.sqrt(d["x"]) * b
-    w = np.where(np.isfinite(z) & np.isfinite(v), 1 / v, 0.0) * [TRUST.get(m, 1.0) for m in MODELS]
+    w = np.where(np.isfinite(z) & np.isfinite(v), 1 / v, 0.0) * trust(d["lead"])
     w = w / np.maximum(w.sum(1, keepdims=True), 1e-9)
     z = np.nan_to_num(z)
     mu = (w * z).sum(1)

@@ -70,9 +70,10 @@ def test_forecast_averages_the_models(monkeypatch):
     h["snowfall_water_equivalent_gfs_global"] = [0.0] * 24
     h["time"] = [(dt.datetime(2025, 1, 1, 13) + dt.timedelta(hours=i)).isoformat(timespec="minutes") for i in range(24)]
     monkeypatch.setattr(forecast, "download", lambda *a: (h, 200.0))
-    k, nk, t, nt = forecast.totals(44, -93, [END])[END]
-    assert (nk, nt) == (12, 13)
-    assert np.isclose(k, 0.24 * 20.01 * 11 / 12) and np.isclose(t, 2.4 * 12 / 13)
+    k, t = forecast.totals(44, -93, [END])[END]
+    assert (len(k), len(t)) == (12, 13)
+    assert np.isclose(k.mean(), 0.24 * 20.01 * 11 / 12) and np.isclose(t.mean(), 2.4 * 12 / 13)
+    assert k.min() == 0 and np.isclose(t.max(), 2.4)
 
 
 def test_only_likely_days_get_a_total(monkeypatch):
@@ -80,15 +81,15 @@ def test_only_likely_days_get_a_total(monkeypatch):
 
     def totals(lat, lon, ends):
         asked.append(ends)
-        return {e: (3.0, 12, 2.0, 13) for e in ends}
+        return {e: (np.array([1.0, 3.0, 5.0]), np.array([0.5, 3.5])) for e in ends}
     monkeypatch.setattr(forecast, "totals", totals)
     assert cli.snowfall(44, -93, [(END, UNLIKELY), (END, [np.nan] * 5)]) == [] and not asked
     later = END + dt.timedelta(days=1)
     one = cli.snowfall(44, -93, [(END, LIKELY), (later, UNLIKELY)])
-    assert asked == [[END]] and len(one) == 4
-    assert one[2].split()[2:] == ["2.50", "in", "3.00", "in", "12", "2.00", "in", "13"]
+    assert asked == [[END]] and len(one) == 3
+    assert one[2].split()[2:] == ["2.50", "3.00", "1.00-5.00", "3", "2.00", "0.50-3.50", "2"]
     two = cli.snowfall(44, -93, [(END, LIKELY), (later, LIKELY)])
-    assert two[-2].split() == ["Total", "5.00", "in", "6.00", "in", "4.00", "in"]
+    assert two[-1].split() == ["Total", "5.00", "6.00", "4.00"]
 
 
 def test_odds_survive_a_failed_total(monkeypatch):
