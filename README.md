@@ -13,6 +13,16 @@ Thu 12/24    96%     73%     21%      3%     <1%
 ...
 ```
 
+Days with at least a 50% chance of any snow also get a snowfall estimate (example from Leadville, CO):
+
+```
+Snowfall    Estimate     Kuchera  Models        10:1  Models
+Fri 12/25    0.87 in     1.22 in      11     0.51 in      12
+Sun 12/27    0.76 in     1.02 in      10     0.49 in      11
+Total        1.62 in     2.24 in             1.01 in
+Estimate is the average of the Kuchera and 10:1 figures.
+```
+
 Snowcast reads 13 weather models, corrects each one's known snow bias, trusts the more accurate
 ones more, and turns the result into a percentage. No account or API key is needed.
 
@@ -52,6 +62,19 @@ the calculation uses the new version that only became operational in late 2026. 
    past cases lean on the model's overall record.
 4. The corrected blend becomes a probability curve that widens when the models disagree.
 
+### Snowfall totals
+
+For each day that reaches a 50% chance of any snow (`TOTAL_CHANCE` in `snowcast/config.py`), Snowcast averages two
+versions of the models' snowfall:
+
+- **10:1** counts ten inches of snow for each inch of liquid. All 13 models support it.
+- **Kuchera** sets that ratio from the warmest temperature between the ground and 500 hPa. Every model
+  except NBM supports it, because NBM has no temperatures aloft.
+
+"Models" is how many covered that day, so it drops further out. The estimate is halfway between the two averages.
+These are plain averages: unlike the odds, they are not bias-corrected, weighted or tested against observed
+snow, so the two can disagree. GFS and GEM use their global versions here so HRRR and HRDPS are not counted twice.
+
 ## Accuracy
 
 Trained on data before February 2026 and tested on 85 later days. "Simple vote" is the share of models
@@ -87,7 +110,8 @@ when running from a source checkout, otherwise in `~/.snowcast`. Set `SNOWCAST_H
 ## Data and limits
 
 - Forecasts and place search: [Open-Meteo](https://open-meteo.com) (CC BY 4.0). Its free service is for
-  **non-commercial use** and allows 10,000 calls a day. A lookup uses about three; Snowcast stays under the cap.
+  **non-commercial use** and allows 10,000 calls a day. A lookup uses about three,
+  or about 18 when it estimates snowfall; Snowcast stays under the cap.
 - Observed snowfall: [NOAA National Snowfall Analysis](https://www.nohrsc.noaa.gov/snowfall_v2/).
 - State and lake outlines: [Natural Earth](https://www.naturalearthdata.com) (public domain).
 

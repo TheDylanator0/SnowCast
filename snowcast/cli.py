@@ -28,6 +28,30 @@ def headline(days):
     return f"Snow is {word} {name} ({pct(p[0])}). Chance of an inch or more: {pct(p[1])}."
 
 
+def snowfall(lat, lon, rows):
+    """Lines estimating the snowfall on each day that is likely enough to snow."""
+    from . import forecast
+    from .config import TOTAL_CHANCE
+    ends = [end for end, row in rows if row[0] >= TOTAL_CHANCE]
+    if not ends:
+        return []
+    try:
+        found = forecast.totals(lat, lon, ends)
+    except RuntimeError as e:  # includes BudgetError; the odds are still worth showing
+        return ["", f"Snowfall totals could not be loaded. {e}"]
+    if not found:
+        return ["", "No model has snowfall totals for this place right now."]
+
+    def line(name, kuchera, ten, nk="", nt=""):
+        return (f"{name:<10}{(kuchera + ten) / 2:>7.2f} in{kuchera:>9.2f} in{nk:>8}{ten:>9.2f} in{nt:>8}")
+
+    out = ["", f"{'Snowfall':<10}{'Estimate':>10}{'Kuchera':>12}{'Models':>8}{'10:1':>12}{'Models':>8}"]
+    out += [line(day_name(end), k, t, nk, nt) for end, (k, nk, t, nt) in sorted(found.items())]
+    if len(found) > 1:
+        out.append(line("Total", sum(v[0] for v in found.values()), sum(v[2] for v in found.values())))
+    return out + ["Estimate is the average of the Kuchera and 10:1 figures."]
+
+
 def answer(text):
     """Returns (message, ok)."""
     from . import forecast
@@ -51,6 +75,7 @@ def answer(text):
         return f"No model data is available for {h['name']} right now.", False
     out = [h["name"], headline(days), "", f"{'':<10}{'Any':>6}{'1 in+':>8}{'3 in+':>8}{'6 in+':>8}{'12 in+':>8}"]
     out += [f"{n:<10}{pct(r[0]):>6}" + "".join(f"{pct(v):>8}" for v in r[1:]) for n, r in days]
+    out += snowfall(h["lat"], h["lon"], rows)
     if places.is_bare_name(text):
         town = h["name"].split(",")[0]
         others = [x["name"] for x in hits[1:] if x["name"].split(",")[0] == town][:3]

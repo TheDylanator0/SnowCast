@@ -30,6 +30,15 @@ TRUST = {"ncep_rrfs_conus": 0.25}
 # First full day in the forecast archive, for models that start later than the training data.
 ARCHIVE_START = {"ncep_rrfs_conus": "2026-09-28"}
 
+# Snowfall totals are estimated for days whose chance of any snow is at least this.
+TOTAL_CHANCE = 0.5
+# The "seamless" GFS and GEM switch to HRRR and HRDPS at short range, which would count those twice in a
+# plain average, so totals use the global versions.
+TOTAL_MODELS = [{"gfs_seamless": "gfs_global", "gem_seamless": "gem_global"}.get(m, m) for m in MODELS]
+# Models with temperatures aloft, which the Kuchera ratio needs. NBM only has surface data.
+KUCHERA_MODELS = [m for m in TOTAL_MODELS if m != "ncep_nbm_conus"]
+LEVELS = [1000, 950, 925, 900, 850, 800, 700, 600, 500]  # hPa; some models lack a few of these
+
 TRAIN_LEADS = [1, 3, 5]
 THRESHOLDS = [0.1, 1.0, 3.0, 6.0, 12.0]  # inches in 24 hours
 REGIMES = ["lake effect", "mountain", "marginal temperature", "coastal storm",

@@ -1,7 +1,7 @@
 """Turn hourly model output into 24-hour (12Z-12Z) snow estimates and a weather setup."""
 import numpy as np
 
-from .config import DERIVED_MODELS, MODELS, REGIMES
+from .config import DERIVED_MODELS, KUCHERA_MODELS, LEVELS, MODELS, REGIMES, TOTAL_MODELS
 from .geo import coast_km, lake_fetch
 
 
@@ -61,6 +61,43 @@ def summarize(series, s):
             # Open-Meteo snowfall is 0.7 cm per mm of liquid; swap in a temperature-based ratio.
             x[k] = cm / 0.7 * ratio(temp if np.isfinite(temp) else -2) / 25.4
     return x, temp, qpf, wind
+
+
+def kuchera_ratio(warmest):
+    """Snow-to-liquid ratio from the warmest temperature (C) between the ground and 500 hPa."""
+    d = -1.99 - warmest  # the formula pivots at 271.16 K
+    return np.maximum(12 + np.where(d < 0, 2 * d, d), 0)
+
+
+def warmest_aloft(series, m):
+    """Hourly warmest temperature from the ground to 500 hPa, ignoring levels below ground."""
+    ground, sp = series(m, "temperature_2m"), series(m, "surface_pressure")
+    if ground is None or sp is None:
+        return None
+    column, aloft = [ground], np.zeros(len(ground), bool)
+    for p in LEVELS:
+        t = series(m, f"temperature_{p}hPa")
+        if t is not None:
+            t = np.where(p < sp, t, np.nan)
+            aloft |= np.isfinite(t)
+            column.append(t)
+    return np.where(aloft & np.isfinite(ground), np.fmax.reduce(column), np.nan)
+
+
+def raw_totals(series, s):
+    """24-hour snowfall in inches by model, uncorrected: (Kuchera, 10:1). NaN where a model has no data."""
+    kuchera, ten = np.full(len(TOTAL_MODELS), np.nan), np.full(len(TOTAL_MODELS), np.nan)
+    for k, m in enumerate(TOTAL_MODELS):
+        liquid = series(m, "snowfall_water_equivalent")  # mm
+        if liquid is None:
+            continue
+        liquid = np.maximum(liquid, 0)  # packing noise can leave tiny negatives; NaN stays NaN
+        ten[k] = total(liquid, s) * 10 / 25.4
+        warmest = warmest_aloft(series, m) if m in KUCHERA_MODELS else None
+        if warmest is not None:
+            # Dry hours need no ratio, so a missing temperature there does not matter.
+            kuchera[k] = total(np.where(liquid == 0, 0, liquid * kuchera_ratio(warmest)), s) / 25.4
+    return kuchera, ten
 
 
 def regime(lat, lon, elev, temp, qpf, wind):
