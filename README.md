@@ -13,20 +13,20 @@ Thu 12/24    96%     73%     21%      3%     <1%
 ...
 ```
 
-Days with at least a 50% chance of any snow also get a snowfall estimate (example from Leadville, CO):
+Days with at least a 50% chance of any snow also get a snowfall estimate (example from the mountains near
+Bryson City, NC):
 
 ```
 Snow (in)    Estimate  Kuchera     Low-High  Models   10:1     Low-High  Models
-Fri 12/25        0.84     1.18    0.17-2.61      11   0.49    0.00-1.30      12
-Sun 12/27        0.75     1.01    0.07-3.46      10   0.49    0.00-1.82      11
-Total            1.58     2.19                        0.98
+Sun 12/27        3.08     3.68    1.46-6.46      10   2.78    0.99-4.92      11
 
-Estimate is the average of the Kuchera and 10:1 figures.
-Low-High is the lowest and highest model.
+WPC (in)      Average     10th     50th     90th
+Sun 12/27        2.49     0.99     2.68     3.74
 ```
 
 Snowcast reads 13 weather models, corrects each one's known snow bias, trusts the more accurate
-ones more, and turns the result into a percentage. No account or API key is needed.
+ones more, and turns the result into a percentage. For the next three days it also mixes in the snow
+probabilities from NOAA's Weather Prediction Center (WPC). No account or API key is needed.
 
 ## Install
 
@@ -69,6 +69,30 @@ the calculation uses the new version that only became operational in late 2026. 
    past cases lean on the model's overall record.
 4. The corrected blend becomes a probability curve that widens when the models disagree.
 
+5. On days WPC covers, its own probabilities make up 20% of the final odds.
+
+### Weather Prediction Center
+
+WPC's [winter probabilities](https://www.wpc.ncep.noaa.gov/pwpf/wwd_accum_probs.php) combine its forecasters' snowfall
+map with about 60 model runs, on a 2.5 km grid, twice a day. Snowcast reads its chances of 0.1, 1, 2, 4, 6 and
+12 inches (3 inches is read between 2 and 4) and its 10th, 50th and 90th percentiles. If WPC cannot be reached, the
+forecast uses the models alone and says so. The maps are about 2 MB per run, saved in `data/wpc` and deleted after
+three days.
+
+The 20% share is `WPC_WEIGHT` in `snowcast/config.py`. WPC keeps only two days of these maps, so the share was tested on
+a close relative: local NWS forecasts with their 10th and 90th percentiles, over two winters. Change in error
+from mixing in 20%:
+
+| Snow in 24 hours | One day ahead | Three days ahead |
+|---|---|---|
+| Any (0.1 in) | 2.2% better (0.6 to 3.9) | 2.2% better (1.0 to 3.3) |
+| 1 in or more | no clear difference | 2.0% better (1.0 to 3.0) |
+| 3 in or more | no clear difference | no clear difference |
+| 6 in or more | no clear difference | no clear difference |
+
+A 50% share made one-day odds 5 to 11% worse, because the NWS probabilities ran high. The three-day figures flatter it a
+little: the NWS forecasts used there were two days old, not three. WPC's own maps have not been scored.
+
 ### Snowfall totals
 
 For each day that reaches a 50% chance of any snow (`TOTAL_CHANCE` in `snowcast/config.py`), Snowcast averages two
@@ -79,6 +103,8 @@ versions of the models' snowfall:
   except NBM supports it, because NBM has no temperatures aloft.
 
 "Models" is how many covered that day, so it drops further out. "Low-High" is the lowest and highest of them. The estimate is halfway between the two averages.
+On days WPC covers, 20% of the estimate is WPC's average instead, worked out from its percentiles
+(30% of the 10th, 40% of the 50th and 30% of the 90th).
 These are plain averages: unlike the odds, they are not bias-corrected, weighted or tested against observed
 snow, so the two can disagree. GFS and GEM use their global versions here so HRRR and HRDPS are not counted twice.
 

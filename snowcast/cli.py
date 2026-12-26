@@ -54,8 +54,8 @@ def ridge(lat, lon):
 
 def snowfall(lat, lon, rows):
     """Lines estimating the snowfall on each day that is likely enough to snow."""
-    from . import forecast
-    from .config import TOTAL_CHANCE
+    from . import forecast, wpc
+    from .config import TOTAL_CHANCE, WPC_WEIGHT
     ends = [end for end, row in rows if row[0] >= TOTAL_CHANCE]
     if not ends:
         return []
@@ -66,8 +66,16 @@ def snowfall(lat, lon, rows):
     if not found:
         return ["", "No model has snowfall totals for this place right now."]
 
-    def line(name, kuchera, ten, k_range="", k_models="", t_range="", t_models=""):
-        return (f"{name:<13}{(kuchera + ten) / 2:>8.2f}{kuchera:>9.2f}{k_range:>13}{k_models:>8}"
+    official = forecast.official(lat, lon, tuple(end for end, _ in rows))
+    center = {end: inches for end, (_, inches) in official.items() if end in found}
+    best = {}
+    for end, (k, t) in sorted(found.items()):
+        best[end] = (k.mean() + t.mean()) / 2
+        if end in center:
+            best[end] += WPC_WEIGHT * (wpc.average(center[end]) - best[end])
+
+    def line(name, estimate, kuchera, ten, k_range="", k_models="", t_range="", t_models=""):
+        return (f"{name:<13}{estimate:>8.2f}{kuchera:>9.2f}{k_range:>13}{k_models:>8}"
                 f"{ten:>7.2f}{t_range:>13}{t_models:>8}").rstrip()
 
     def spread(v):
@@ -75,16 +83,22 @@ def snowfall(lat, lon, rows):
 
     out = ["", f"{'Snow (in)':<13}{'Estimate':>8}{'Kuchera':>9}{'Low-High':>13}{'Models':>8}"
                f"{'10:1':>7}{'Low-High':>13}{'Models':>8}"]
-    out += [line(day_name(end), k.mean(), t.mean(), spread(k), len(k), spread(t), len(t))
+    out += [line(day_name(end), best[end], k.mean(), t.mean(), spread(k), len(k), spread(t), len(t))
             for end, (k, t) in sorted(found.items())]
     if len(found) > 1:  # no range: the lowest or highest model can differ from day to day
-        out.append(line("Total", sum(k.mean() for k, _ in found.values()), sum(t.mean() for _, t in found.values())))
+        out.append(line("Total", sum(best.values()), sum(k.mean() for k, _ in found.values()),
+                        sum(t.mean() for _, t in found.values())))
+    if center:
+        out += ["", f"{'WPC (in)':<13}{'Average':>8}{'10th':>9}{'50th':>9}{'90th':>9}"]
+        out += [f"{day_name(end):<13}{wpc.average(v):>8.2f}" + "".join(f"{x:>9.2f}" for x in v.values())
+                for end, v in sorted(center.items())]
     return out
 
 
 def answer(text):
     """Returns (message, ok)."""
     from . import forecast
+    from .config import WPC_WEIGHT
     try:
         hits = places.search(text)
     except places.OutsideArea as e:
@@ -109,6 +123,13 @@ def answer(text):
     if any("Kuchera" in line for line in out):
         out += ["", "Estimate is the average of the Kuchera and 10:1 figures.",
                 "Low-High is the lowest and highest model."]
+        if any("WPC" in line for line in out):
+            out[-2] = (f"Estimate is {1 - WPC_WEIGHT:.0%} the average of Kuchera and 10:1, and {WPC_WEIGHT:.0%} WPC"
+                       " where it has data.")
+            out += ["WPC is the Weather Prediction Center. It gives a 10% chance of less than the",
+                    "10th figure, and a 10% chance of more than the 90th."]
+    if not forecast.official(h["lat"], h["lon"], tuple(end for end, _ in rows)):
+        out += ["", "The Weather Prediction Center has no data right now, so this uses models alone."]
     if places.is_bare_name(text):
         town = h["name"].split(",")[0]
         others = [x["name"] for x in hits[1:] if x["name"].split(",")[0] == town][:3]

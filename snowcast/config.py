@@ -36,6 +36,9 @@ ARCHIVE_START = {"ncep_rrfs_conus": "2026-09-28"}
 # Towns with ground at least this much higher (meters) within this distance also get odds for that high ground.
 RIDGE_RISE = 300
 RIDGE_KM = 16
+# Share of the odds and snowfall estimates that comes from the Weather Prediction Center on the days it
+# covers (the next three). Set from two winters of similar NWS forecasts: half made the odds worse.
+WPC_WEIGHT = 0.2
 # Snowfall totals are estimated for days whose chance of any snow is at least this.
 TOTAL_CHANCE = 0.5
 # The "seamless" GFS and GEM switch to HRRR and HRDPS at short range, which would count those twice in a

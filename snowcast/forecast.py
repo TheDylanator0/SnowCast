@@ -1,12 +1,13 @@
 """Live forecasts: download the latest runs and turn them into calibrated odds."""
 import datetime as dt
+import functools
 import json
 import os
 
 import numpy as np
 
-from . import api
-from .config import DATA, DERIVED_MODELS, KUCHERA_MODELS, LEVELS, RIDGE_KM, RIDGE_RISE, SHORT_MODELS, SNOW_MODELS, TOTAL_MODELS
+from . import api, wpc
+from .config import DATA, DERIVED_MODELS, KUCHERA_MODELS, LEVELS, RIDGE_KM, RIDGE_RISE, SHORT_MODELS, SNOW_MODELS, TOTAL_MODELS, WPC_WEIGHT
 from .features import arr, raw_totals, regime, summarize, windows
 from .model import load, predict
 
@@ -83,6 +84,25 @@ def high_ground(lat, lon):
                 miles=km[k] / 1.609, bearing=float(np.degrees(turn[k]) % 360))
 
 
+@functools.lru_cache(maxsize=None)  # also keeps an outage from slowing down every step of a lookup
+def official(lat, lon, ends):
+    """{window end: (chance of each threshold, {percentile: inches})} from WPC, or {} when it has nothing.
+
+    ends is a tuple of window ends.
+    """
+    try:
+        return wpc.at(lat, lon, ends, now())
+    except wpc.Down:
+        return {}
+
+
+def with_wpc(lat, lon, rows):
+    """Mix WPC's chances into the models' on the days WPC covers."""
+    center = official(lat, lon, tuple(end for end, _ in rows))
+    return [(end, (1 - WPC_WEIGHT) * row + WPC_WEIGHT * center[end][0] if end in center else row)
+            for end, row in rows]
+
+
 def odds(lat, lon):
     """[(window end in UTC, chance of reaching each threshold)] for one place."""
     hourly, elev = download(lat, lon)
@@ -98,7 +118,8 @@ def odds(lat, lon):
              temp=np.array([p[1] for p in parts]), qpf=np.array([p[2] for p in parts]),
              wind=np.array([p[3] for p in parts]))
     d["reg"] = regime(d["lat"], d["lon"], d["elev"], d["temp"], d["qpf"], d["wind"])
-    return [(w[1], row) for w, row in zip(wins, predict(load(), d))]
+    rows = [(w[1], row) for w, row in zip(wins, predict(load(), d))]
+    return with_wpc(lat, lon, rows)
 
 
 def totals(lat, lon, ends):
