@@ -185,4 +185,9 @@ pip install -e ".[dev]"
 pytest
 ```
 
+## Contributing
+
+Feel free to fork it, change it, do whatever you want with it; I don't really care. If you somehow find a vulnerability, reach out at [dylan@thedylanator.com](mailto:dylan@thedylanator.com). 
+Feel free to open a PR if you have a meaningful change, but I can't guarantee I'll merge it.
+
 Code is under the [MIT License](LICENSE).
