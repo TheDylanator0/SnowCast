@@ -138,6 +138,48 @@ def answer(text):
     return "\n".join(out), True
 
 
+def list_models():
+    """Returns (message, ok)."""
+    from . import runs
+
+    def clock(t):
+        t = t.astimezone()
+        return f"{t:%a} {t.month}/{t.day} {t:%I:%M %p}"
+
+    def run_name(t):
+        return f"{t:%a} {t.month}/{t.day} {t:%H}Z"
+
+    live, saved = runs.live(), runs.saved()
+    out = ["Newest run of each model (Z is UTC; Available is your local time)", "",
+           f"{'Model':<14}{'Run':<16}Available"]
+    out += [f"{name:<14}" + (f"{run_name(t[0]):<16}{clock(t[1])}" if t else "unknown") for name, t in live]
+    ok = any(t for _, t in live)
+    if not ok:
+        out += ["", "Open-Meteo is not responding. Check your internet connection and try again."]
+    out += ["", "These are downloaded fresh for every forecast, not saved.", ""]
+    if saved:
+        out += ["Saved on this computer", "", f"{'Model':<14}{'Run':<16}{'Maps':>4}{'Size':>10}"]
+        out += [f"{'WPC':<14}{run_name(t):<16}{n:>4}{size / 1e6:>7.1f} MB" for t, n, size in saved]
+        out += ["", "To delete the saved runs: snow clear"]
+    else:
+        out.append("No WPC runs are saved on this computer.")
+    return "\n".join(out), ok
+
+
+def clear():
+    """Returns (message, ok)."""
+    from . import runs
+    count, freed, failed = runs.clear()
+    if failed:
+        return f"Cleared {count} saved WPC maps, but {failed} could not be deleted. Try again in a moment.", False
+    if not count and not freed:
+        return "No saved model runs to clear.", True
+    return f"Cleared {count} saved WPC maps ({freed / 1e6:.1f} MB). The next forecast downloads what it needs.", True
+
+
+COMMANDS = {"models": list_models, "clear": clear}
+
+
 def train():
     from . import collect, evaluate, model
     collect.download()
@@ -151,8 +193,11 @@ def train():
 def main():
     ap = argparse.ArgumentParser(
         prog="snow", description="Chance of snow for a place in the lower 48, from 13 bias-corrected weather models.",
-        epilog="examples:  snow Denver CO   |   snow 13126   |   snow \"Coeur d'Alene, ID\"")
-    ap.add_argument("place", nargs="*", help="town and state, town alone, or ZIP code")
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="commands:\n  snow models   list the model runs in use now and those saved on this computer\n"
+               "  snow clear    delete the saved model runs\n\n"
+               "examples:  snow Denver CO   |   snow 13126   |   snow \"Coeur d'Alene, ID\"")
+    ap.add_argument("place", nargs="*", help="town and state, town alone, or ZIP code (or a command, below)")
     ap.add_argument("--train", action="store_true",
                     help="download any new past-storm data and retrain (the first run takes an hour or more)")
     ap.add_argument("--version", action="version", version=f"snowcast {__version__}")
@@ -165,6 +210,8 @@ def main():
     if not a.place:
         ap.print_help()
         sys.exit(2)
-    text, ok = answer(" ".join(a.place))
+    text = " ".join(a.place)
+    command = COMMANDS.get(text.lower())
+    text, ok = command() if command else answer(text)
     print(text)
     sys.exit(0 if ok else 1)

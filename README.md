@@ -44,6 +44,16 @@ snow "Oswego, NY"
 snow 13126
 ```
 
+Two commands show and clear model runs:
+
+```
+snow models    # the newest run of each model, and the WPC runs saved on this computer
+snow clear     # delete the saved WPC runs
+```
+
+Only WPC maps are saved; the 13 models are downloaded fresh for every forecast. `snow clear` leaves the terrain,
+training data and trained model alone. For models that join several grids, such as GFS, the run shown is the global one.
+
 Each day runs for 24 hours from 12:00 UTC (7 AM Eastern in winter) and is named for the morning it starts.
 
 ## Models
